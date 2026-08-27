@@ -70,6 +70,20 @@ sees one uniform address space and a conforming implementation may make all of
 it writable. `lw`/`sw` require an even effective address; an odd address raises
 a misaligned-access fault (§7).
 
+### 1.5 Reset state
+
+After reset:
+
+* `pc` is `0x0000`, so execution begins at the first word of the image.
+* `sp` is `0xC000`, the top of the read/write region.
+* every other register is `0x0000`.
+
+Only the first of these is really architectural. `sp` is given a usable value so
+that hand-written assembly can call and push without a prologue; compiled code
+sets `sp` itself and does not depend on it. The reference emulator and the
+reference RTL both implement this state, which is what lets the two be compared
+directly (§8).
+
 ---
 
 ## 2. Instruction formats
