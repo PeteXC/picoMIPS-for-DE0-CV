@@ -1,0 +1,68 @@
+package emu
+
+import (
+	"fmt"
+	"io"
+
+	"github.com/PeteXC/picoMIPS-for-DE0-CV/tools/prism/isa"
+)
+
+// mmioRead implements the device registers of docs/prism16-isa.md §6.1.
+func (m *Machine) mmioRead(addr uint16) uint16 {
+	switch addr {
+	case isa.MMIOLED:
+		return m.LED
+	case isa.MMIOSwitch:
+		return m.Switches
+	case isa.MMIOUart:
+		return 1 // transmitter always ready
+	case isa.MMIOCycleL:
+		return uint16(m.Steps)
+	case isa.MMIOCycleH:
+		return uint16(m.Steps >> 16)
+	case isa.MMIOHex:
+		return m.Hex
+	}
+	return 0
+}
+
+func (m *Machine) mmioWrite(addr, v uint16) {
+	switch addr {
+	case isa.MMIOLED:
+		m.LED = v
+	case isa.MMIOUart:
+		m.putchar(byte(v))
+	case isa.MMIOHex:
+		m.Hex = v
+	}
+	// Writes elsewhere in the window, including read-only registers, are dropped.
+}
+
+// DumpState writes the architectural state in the format the RTL testbench also
+// produces, so the two can be compared byte for byte. dataWords selects how many
+// words of the data region to include.
+func (m *Machine) DumpState(w io.Writer, dataWords int) error {
+	faulted := 0
+	if m.Fault != "" {
+		faulted = 1
+	}
+	if _, err := fmt.Fprintf(w, "pc %04X\n", m.PC); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "halted %d\n", boolWord(m.Halted))
+	fmt.Fprintf(w, "fault %d\n", faulted)
+	fmt.Fprintf(w, "exit %04X\n", m.Exit)
+	for i := 0; i < isa.NumRegs; i++ {
+		fmt.Fprintf(w, "x%d %04X\n", i, m.Regs[i])
+	}
+	fmt.Fprintf(w, "led %04X\n", m.LED)
+	fmt.Fprintf(w, "hex %04X\n", m.Hex)
+	for i := 0; i < dataWords; i++ {
+		addr := int(isa.DataBase) + i*2
+		if addr+1 >= MemSize {
+			break
+		}
+		fmt.Fprintf(w, "m%04X %04X\n", addr, m.readWord(uint16(addr)))
+	}
+	return nil
+}
