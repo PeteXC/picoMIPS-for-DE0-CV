@@ -18,6 +18,11 @@ type gen struct {
 	out  strings.Builder
 	opts Options
 
+	// srcLines is the program text, for -comments. Generated code is much easier
+	// to read next to the statement it came from than on its own.
+	srcLines []string
+	lastLine int
+
 	fn       *FuncDecl
 	labels   int
 	breakLbl []string
@@ -59,6 +64,22 @@ func (g *gen) comment(format string, args ...any) {
 	if g.opts.Comments {
 		fmt.Fprintf(&g.out, "\t# "+format+"\n", args...)
 	}
+}
+
+// source annotates the following instructions with the line of source they came
+// from. Consecutive statements on one line are annotated once, so a `for` header
+// does not repeat itself three times, and a statement whose text is only a brace
+// is skipped as it says nothing.
+func (g *gen) source(line int) {
+	if !g.opts.Comments || line == g.lastLine || line < 1 || line > len(g.srcLines) {
+		return
+	}
+	g.lastLine = line
+	text := strings.TrimSpace(g.srcLines[line-1])
+	if text == "" || strings.Trim(text, "{}") == "" {
+		return
+	}
+	fmt.Fprintf(&g.out, "\t# %d: %s\n", line, text)
 }
 
 func (g *gen) lbl(name string) { g.raw("%s:", name) }
@@ -111,6 +132,9 @@ func Compile(src string, opts Options) (string, error) {
 		return "", err
 	}
 	g := &gen{opts: opts}
+	if opts.Comments {
+		g.srcLines = strings.Split(src, "\n")
+	}
 	g.program(f)
 	if g.err != nil {
 		return "", g.err
@@ -200,7 +224,9 @@ func (g *gen) globalData(gl *GlobalDecl) {
 
 func (g *gen) function(fn *FuncDecl) {
 	g.fn = fn
+	g.lastLine = 0
 	g.raw("# %s(%s) -> %s", fn.Name, paramList(fn), fn.Result)
+	g.frameMap(fn)
 	g.lbl(fn.Label)
 	g.line("addi sp, sp, -4")
 	g.line("sw ra, 2(sp)")
@@ -214,6 +240,7 @@ func (g *gen) function(fn *FuncDecl) {
 		g.stmt(s)
 	}
 
+	g.comment("epilogue: unwind to the frame pointer, whatever the expression stack did")
 	g.lbl(fn.Label + "_epilogue")
 	g.line("mv sp, s0")
 	g.line("lw ra, 2(sp)")
@@ -222,6 +249,21 @@ func (g *gen) function(fn *FuncDecl) {
 	g.line("ret")
 	g.raw("")
 	g.fn = nil
+}
+
+// frameMap documents where the checker put each parameter and local, which is
+// the piece of information that makes the body's lw/sw offsets readable.
+func (g *gen) frameMap(fn *FuncDecl) {
+	if !g.opts.Comments || (len(fn.Params) == 0 && len(fn.Locals) == 0) {
+		return
+	}
+	g.raw("#   frame: %d bytes of locals", fn.FrameSize)
+	for _, p := range fn.Params {
+		g.raw("#     %+d(s0)  %s: %s", p.Sym.Offset, p.Name, p.Type)
+	}
+	for _, l := range fn.Locals {
+		g.raw("#     %+d(s0)  %s: %s", l.Offset, l.Name, l.Type)
+	}
 }
 
 func paramList(fn *FuncDecl) string {
@@ -235,6 +277,9 @@ func paramList(fn *FuncDecl) string {
 // ---------------------------------------------------------------- statements
 
 func (g *gen) stmt(s Stmt) {
+	if _, isBlock := s.(*Block); !isBlock {
+		g.source(s.Line())
+	}
 	switch n := s.(type) {
 	case *Block:
 		for _, st := range n.Stmts {

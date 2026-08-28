@@ -525,3 +525,42 @@ func TestGeneratedAssemblyIsReadable(t *testing.T) {
 		}
 	}
 }
+
+// -comments should tie the output back to the source: the line each run of
+// instructions came from, and where the frame holds each name.
+func TestCommentsAnnotateTheSource(t *testing.T) {
+	src := "fn f(a: int) -> int {\n" +
+		"\tlet b: int = a + 1;\n" +
+		"\treturn b;\n" +
+		"}\n" +
+		"fn main() -> int { return f(1); }\n"
+	text, err := Compile(src, Options{Filename: "t.peb", Comments: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"# 2: let b: int = a + 1;",
+		"# 3: return b;",
+		"+4(s0)  a: int",
+		"-2(s0)  b: int",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("annotated assembly is missing %q:\n%s", want, text)
+		}
+	}
+
+	// A line is annotated once, not once per statement that shares it.
+	if n := strings.Count(text, "# 5:"); n != 1 {
+		t.Errorf("line 5 annotated %d times, want 1:\n%s", n, text)
+	}
+
+	// Without -comments the output must stay clean, so the two modes cannot
+	// silently converge.
+	plain, err := Compile(src, Options{Filename: "t.peb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "# 2:") {
+		t.Errorf("source annotations leaked into the default output:\n%s", plain)
+	}
+}
