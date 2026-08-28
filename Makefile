@@ -92,14 +92,28 @@ $(BUILD)/peb/%.hex: examples/pebble/%.peb $(PRISM)
 	@mkdir -p $(dir $@)
 	$(PRISM) build $< -o $(BUILD)/peb/$* -q
 
-# run-NAME and dis-NAME operate on one example, in either language. Say
-# run-asm/affine or run-peb/affine when a name exists in both.
+# run-NAME and dis-NAME operate on one example, in either language. A bare name
+# that exists in both is an error naming the alternatives rather than a guess.
 run-%: examples
-	@scripts/pick-example.sh $(BUILD) $* | xargs $(PRISM) run
+	@img=$$(scripts/pick-example.sh $(BUILD) $*) && $(PRISM) run $$img
 
 dis-%: examples
 	@img=$$(scripts/pick-example.sh $(BUILD) $*) && \
 	  $(PRISM) dis $$img -sym $${img%.hex}.sym
+
+# The language-qualified forms, run-asm/affine and run-peb/affine, need explicit
+# targets: make strips the directory part of a target name before matching it
+# against a pattern that has no slash in it, so run-% cannot match them.
+QUALIFIED := $(patsubst $(BUILD)/%.hex,%,$(IMAGES))
+
+define example_target
+.PHONY: run-$(1) dis-$(1)
+run-$(1): $$(BUILD)/$(1).hex
+	@$$(PRISM) run $$<
+dis-$(1): $$(BUILD)/$(1).hex
+	@$$(PRISM) dis $$< -sym $$(BUILD)/$(1).sym
+endef
+$(foreach n,$(QUALIFIED),$(eval $(call example_target,$(n))))
 
 # ------------------------------------------------------------------ RTL tests
 rtl-test: prism-rtl-test pico-rtl-test elaborate-tops

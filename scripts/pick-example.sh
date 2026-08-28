@@ -32,8 +32,10 @@ done
 case ${#matches[@]} in
     0)
         echo "no example named '$name'; built examples are:" >&2
-        find "$build/asm" "$build/peb" -name '*.hex' 2>/dev/null |
-            sed "s|^$build/|  |; s|\.hex$||" >&2
+        # -not -name '*.data.hex' because each example also has a data image,
+        # which is not something you can run.
+        find "$build/asm" "$build/peb" -name '*.hex' -not -name '*.data.hex' 2>/dev/null |
+            sed "s|^$build/|  |; s|\.hex$||" | sort >&2
         exit 1
         ;;
     1)
