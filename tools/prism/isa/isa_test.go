@@ -5,6 +5,35 @@ import (
 	"testing"
 )
 
+// The size and shape of the instruction set are quoted in docs/prism16-isa.md
+// and in the README, and prose does not fail a build when it goes stale. If this
+// test fails because an instruction or a format was deliberately added, update
+// those two documents rather than just the numbers here.
+func TestInstructionSetSizeMatchesTheDocumentation(t *testing.T) {
+	const (
+		wantTotal    = 35 // §11: "35 instructions, 8 formats"
+		wantOptional = 3  // §3: mul, mulh, mulhu form the M extension
+		wantFormats  = 8  // §2: R, I, S, B, F, M, J, Y
+	)
+	if len(Ops) != wantTotal {
+		t.Errorf("the instruction table has %d entries, the specification says %d", len(Ops), wantTotal)
+	}
+	optional := 0
+	formats := map[Format]bool{}
+	for _, o := range Ops {
+		if o.Ext != "" {
+			optional++
+		}
+		formats[o.Format] = true
+	}
+	if optional != wantOptional {
+		t.Errorf("%d instructions are in an extension, the specification says %d", optional, wantOptional)
+	}
+	if len(formats) != wantFormats {
+		t.Errorf("%d encoding formats are in use, the specification says %d", len(formats), wantFormats)
+	}
+}
+
 func TestEncodeDecodeRoundTrip(t *testing.T) {
 	cases := []Inst{
 		{Op: MustLookup("add"), Rd: 3, Rs1: 4, Rs2: 5},

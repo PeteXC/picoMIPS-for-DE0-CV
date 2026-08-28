@@ -5,7 +5,8 @@
 PRISM-16 is a 16-bit load/store RISC architecture in the spirit of RISC-V, shrunk
 until it fits comfortably in a small FPGA and in a student's head. Every
 instruction is exactly 16 bits wide, there are eight registers, and the whole
-instruction set is 30 instructions in seven encoding formats.
+instruction set is 35 instructions — 32 of them mandatory — in eight encoding
+formats.
 
 The design brief was deliberately narrow:
 
@@ -600,4 +601,4 @@ have to re-derive them:
 
 | Version | Change |
 |---|---|
-| 1.0 | Initial specification: 30 instructions, 7 formats, optional M extension |
+| 1.0 | Initial specification: 35 instructions, 8 formats, optional M extension |
