@@ -282,6 +282,48 @@ func TestLedAndSwitchMmio(t *testing.T) {
 	}
 }
 
+// The cycle counter is the one device register whose value is a property of the
+// implementation's timing, so the emulator has to model the reference core rather
+// than report its instruction count. The numbers here are what
+// hw/prism16/prism16_soc.sv produces for the same programs, checked by
+// examples/pebble/bench.peb under `make cosim`.
+func TestCycleCounterModelsTheReferenceCore(t *testing.T) {
+	// la is two instructions, so the lw is instruction 2 and executes with the
+	// counter reading 2*2+1.
+	m, _ := run(t, `
+		la   t1, 0xFF06
+		lw   a0, 0(t1)
+		halt
+	`)
+	if got := m.Regs[isa.RegA0]; got != 5 {
+		t.Errorf("CYCLE_LO read as %d, want 5", got)
+	}
+
+	// Two reads five instructions apart differ by exactly ten cycles, which is
+	// the invariant a program timing itself depends on. The load in between does
+	// not cost extra: its third cycle is the next instruction's fetch.
+	m, _ = run(t, `
+		la   t1, 0xFF06
+		lw   a0, 0(t1)
+		nop
+		nop
+		nop
+		nop
+		lw   a1, 0(t1)
+		sub  a0, a1, a0
+		halt
+	`)
+	if got := m.Regs[isa.RegA0]; got != 10 {
+		t.Errorf("five instructions took %d cycles, want 10", got)
+	}
+
+	// The high half comes from the same counter, so it only becomes non-zero
+	// after 65536 cycles.
+	if c := (&Machine{Steps: 40_000}).Cycles(); c>>16 != 1 {
+		t.Errorf("cycles at 40000 instructions = %d, want the high half set", c)
+	}
+}
+
 func TestStepLimitStopsRunaway(t *testing.T) {
 	img, err := asm.Assemble("loop:\n\tj loop\n", asm.Options{})
 	if err != nil {

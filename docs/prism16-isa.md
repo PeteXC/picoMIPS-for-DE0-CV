@@ -435,6 +435,22 @@ map. All registers are 16 bits and word-aligned.
 
 Writes to unmapped MMIO addresses are dropped; reads return 0.
 
+**The cycle counter counts cycles, not instructions.** It is a free-running 32-bit
+counter that starts at reset, and it is the only register in the map whose value
+depends on the implementation rather than the architecture. That makes it the one
+place where a reference emulator cannot get away with an approximation: a program
+that times itself must see the same numbers in simulation as on hardware, so the
+emulator models the reference core's timing instead of reporting its instruction
+count. For the core in `hw/prism16` that timing is exactly two cycles per
+instruction — a load's third cycle is the next instruction's fetch, which
+overlaps it — so an instruction executes with the counter reading `2n + 1`, where
+`n` counts the instructions retired before it. `examples/pebble/bench.peb` reads
+the counter and is checked under `make cosim`, which is what keeps the two honest.
+
+`CYCLE_LO` and `CYCLE_HI` are separate reads and are therefore not atomic. A
+program that cares about the boundary should read `HI`, `LO`, `HI` and retry if
+the two `HI` values differ.
+
 ### 6.2 `ecall`
 
 `ecall` is defined by the environment, not the architecture. The reference

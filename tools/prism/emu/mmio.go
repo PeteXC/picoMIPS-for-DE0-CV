@@ -7,6 +7,26 @@ import (
 	"github.com/PeteXC/picoMIPS-for-DE0-CV/tools/prism/isa"
 )
 
+// CyclesPerInstruction is the reference core's throughput. The multicycle
+// implementation in hw/prism16 spends one cycle fetching and one executing, and
+// a load's extra cycle is paid back by the following instruction, whose fetch
+// overlapped it (see prism16_core.sv). So the cost is exactly two cycles per
+// instruction, whatever the mix.
+const CyclesPerInstruction = 2
+
+// Cycles is the value the reference hardware's cycle counter holds while the
+// current instruction executes.
+//
+// The counter has to be modelled rather than approximated by the instruction
+// count: a program that reads it would otherwise get a different answer from the
+// emulator than from the RTL, and CYCLE_LO is the one architectural register
+// whose value is a timing property. The +1 is because the counter starts running
+// during the first instruction's fetch, which happens while reset is still
+// asserted, so the first instruction executes with the counter reading 1.
+func (m *Machine) Cycles() uint64 {
+	return CyclesPerInstruction*m.Steps + 1
+}
+
 // mmioRead implements the device registers of docs/prism16-isa.md §6.1.
 func (m *Machine) mmioRead(addr uint16) uint16 {
 	switch addr {
@@ -17,9 +37,9 @@ func (m *Machine) mmioRead(addr uint16) uint16 {
 	case isa.MMIOUart:
 		return 1 // transmitter always ready
 	case isa.MMIOCycleL:
-		return uint16(m.Steps)
+		return uint16(m.Cycles())
 	case isa.MMIOCycleH:
-		return uint16(m.Steps >> 16)
+		return uint16(m.Cycles() >> 16)
 	case isa.MMIOHex:
 		return m.Hex
 	}
