@@ -1,113 +1,134 @@
+// picoMIPS CPU: the original 8-bit processor this repository was built around,
+// sized to compute one affine transform of a 2-D coordinate pair.
+//
+// Single cycle, four registers, six opcodes, and an instruction word of n+5
+// bits. Everything is combinational between the program counter and the register
+// write, so one instruction retires per clock.
+//
+// The instruction layout, for n = 8 and Isize = n+4 = 12 (a 13-bit word):
+//
+//    12  10 9   8 7    4 3    0
+//   +------+-----+------+------+
+//   |opcode| dst | src1 | src2 |      register-register forms
+//   +------+-----+------+------+
+//   |opcode| dst |   immediate |      immediate forms (the low n bits)
+//   +------+-----+-------------+
+//
+// See docs/prism16-isa.md for the successor ISA, which is what the rest of this
+// repository is about; this module is kept because it is the design the report
+// in docs/ describes and the baseline the new one is measured against.
+`timescale 1ns / 1ps
+
 `include "alucodes.sv"
-module cpu #( parameter n = 8) // data bus width
-	(
-	input wire clk,
-	input wire reset, // master reset
-	input wire loadSwitch,
-	input wire [n-1:0] dataSwitch,
-	output logic[n-1:0] outport // need an output port, tentatively this will be the ALU output
-	);
 
-	// declarations of local signals that connect CPU modules
+module cpu #(
+    parameter int n = 8,  // data bus width
+    // The program image, as a path for $readmemh. Relative paths resolve against
+    // the simulator's working directory, which for `make` is the repository root.
+    parameter PROGRAM = "hw/picomips/programs/affine2.hex"
+) (
+    input  wire clk,
+    input  wire reset,
+    input  wire loadSwitch,
+    input  wire [n-1:0] dataSwitch,
+    output logic [n-1:0] outport
+);
 
-	// ALU
-	wire [2:0] ALUfunc; // ALU function
-	wire imm; // immediate operand signal
-	wire [n-1:0] AluB, AluA; // output from imm MUX
+  localparam int Psize = 5;    // up to 32 instructions
+  localparam int Isize = n + 4;  // top instruction bit, so Isize+1 bits wide
 
-	// registers
-	wire [n-1:0] Rdata1, Rdata2, Rdata3, Wdata, outX2, outY2; // Register data
-	wire w; // register write control
+  // ALU
+  wire [2:0]   ALUfunc;
+  wire         imm;
+  wire [n-1:0] AluA, AluB;
 
-	// Program Counter
-	parameter Psize = 5; // up to 64 instructions
-	wire PCincr; // program counter control
-	wire [Psize-1 : 0]ProgAddress;
+  // Register file
+  wire [n-1:0] Rdata1, Rdata2, Rdata3, Wdata, outX2, outY2;
+  wire         w;
 
-	// ROM
-	parameter Isize = n+4; // Isize - instruction width
-	wire [Isize:0] I; // I - instruction code
+  // Program counter and program memory
+  wire             PCincr;
+  wire [Psize-1:0] ProgAddress;
+  wire [Isize:0]   I;
 
-	// Decoder
-	wire dispX2, dispY2, switchControl, wDCR;
+  // Decoder and port
+  wire dispX2, dispY2, switchControl, wDCR;
+  wire portStart, portDone, wPRT;
 
-	// Port
-	wire portStart, portDone, wPRT;
+  pc #(.Psize(Psize)) PRC0 (
+      .clk(clk),
+      .reset(reset),
+      .PCincr(PCincr),
+      .PCout(ProgAddress)
+  );
 
-	//------------- code starts here ---------
-	// module instantiations
-	pc  #(.Psize(Psize))
-		PRC0 (
-		.clk(clk),
-		.reset(reset),
-		.PCincr(PCincr),
-		.PCout(ProgAddress) );
+  ROM #(.Psize(Psize), .Isize(Isize), .INIT_FILE(PROGRAM)) ROM0 (
+      .address(ProgAddress),
+      .I(I)
+  );
 
-	ROM #(.Psize(Psize),.Isize(Isize))
-		ROM0 (
-		.address(ProgAddress),
-		.I(I) );
+  decoder DCR0 (
+      .loadSwitch(loadSwitch),
+      .portDone(portDone),
+      .opcode(I[Isize:Isize-2]),
+      .PCincr(PCincr),
+      .ALUfunc(ALUfunc),
+      .imm(imm),
+      .w(wDCR),
+      .switchControl(switchControl),
+      .portStart(portStart)
+  );
 
-	decoder DCR0 (
-		.loadSwitch(loadSwitch),
-		.portDone(portDone),
-		.opcode(I[Isize:Isize-2]),
-		.PCincr(PCincr),
-		.ALUfunc(ALUfunc),
-		.imm(imm),
-		.w(wDCR),
-		.switchControl(switchControl),
-		.portStart(portStart) );
+  port PRT0 (
+      .clk(clk),
+      .reset(reset),
+      .portStart(portStart),
+      .loadSwitch(loadSwitch),
+      .w(wPRT),
+      .portDone(portDone),
+      .dispX2(dispX2),
+      .dispY2(dispY2)
+  );
 
-	port PRT0 (
-		.portStart(portStart),
-		.loadSwitch(loadSwitch),
-		.clk(clk),
-		.dataSwitch(dataSwitch),
-		.w(wPRT),
-		.portDone(portDone),
-		.dispX2(dispX2),
-		.dispY2(dispY2) );
+  registers #(.n(n)) GPR0 (
+      .clk(clk),
+      .w(w),
+      .Wdata(Wdata),
+      .srcAddr1(I[Isize-5:Isize-8]),
+      .srcAddr2(I[Isize-9:0]),
+      .dstAddr(I[Isize-3:Isize-4]),
+      .srcData1(Rdata1),
+      .srcData2(Rdata2),
+      .dstData(Rdata3),
+      .outX2(outX2),
+      .outY2(outY2)
+  );
 
-	registers   #(.n(n))
-		GPR0 (
-		.clk(clk),
-		.w(w),
-		.Wdata(Wdata),
-		.srcAddr1(I[Isize-5:Isize-8]),  // reg %d number
-		.srcAddr2(I[Isize-9:0]),
-		.dstAddr(I[Isize-3:Isize-4]), // reg %s number
-		.srcData1(Rdata1),
-		.srcData2(Rdata2),
-		.dstData(Rdata3),
-		.outX2(outX2),
-		.outY2(outY2) );
+  alu #(.n(n)) ALU0 (
+      .a(AluA),
+      .b(AluB),
+      .func(ALUfunc),
+      .result(Wdata)
+  );
 
-	alu    #(.n(n))
-		ALU0 (
-		.a(AluA),
-		.b(AluB),
-		.func(ALUfunc),
-		.result(Wdata) ); // ALU result -> destination reg
+  // Operand B is the switch input during LDP, the instruction's immediate field
+  // for the immediate forms, and the second source register otherwise.
+  assign AluB = switchControl ? dataSwitch : (imm ? I[n-1:0] : Rdata2);
 
-	// create MUX for immediate operand
-	assign AluB = (switchControl ? dataSwitch : (imm ? I[n-1:0] : Rdata2));
+  // The immediate forms accumulate into the destination register, so operand A
+  // is the destination rather than the first source.
+  assign AluA = imm ? Rdata3 : Rdata1;
 
-	assign AluA = (imm ? Rdata3 : Rdata1);
-	// this will take the lowest 8 bits of the instruction bus i.e. take the second operand as is
+  assign w = switchControl ? wPRT : wDCR;
 
-	assign w = (switchControl ? wPRT : wDCR);
-
-	always_comb begin
-		if (dispX2 == 1) begin
-			outport = outX2;
-		end
-		else if (dispY2 == 1) begin
-			outport = outY2;
-		end
-		else begin
-			outport = 8'bxxxxxxxx;
-		end
-	end
+  // The port picks which of the two result registers to display. The original
+  // drove the output to all-X when neither was selected, which synthesis is free
+  // to treat as a don't-care but which makes a simulation of the whole CPU report
+  // X for most of the run and hides real problems. Defaulting to the x' register
+  // keeps it combinational, as it was, and defined.
+  always_comb begin
+    if (dispY2) outport = outY2;
+    else outport = outX2;
+  end
 
 endmodule

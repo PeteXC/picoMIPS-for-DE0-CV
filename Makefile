@@ -30,21 +30,22 @@ PRISM_RTL := \
   hw/prism16/prism16_memory.sv \
   hw/prism16/prism16_soc.sv
 
+# The picoMIPS, minus the board wrapper: picoMIPS4test instantiates the clock
+# divider, which would make every simulation wait 2**24 cycles for an edge.
 PICO_RTL := \
   hw/picomips/alu.sv \
+  hw/picomips/signed_mult.sv \
   hw/picomips/decoder.sv \
   hw/picomips/pc.sv \
   hw/picomips/registers.sv \
   hw/picomips/port.sv \
-  hw/picomips/counter.sv \
-  hw/picomips/signed_mult.sv \
   hw/picomips/ROM.sv \
   hw/picomips/cpu.sv
 
 # Unit testbenches, each compiled against only what it needs so that no
 # unrelated module is elaborated as an extra root.
 PRISM_UNIT_TESTS := alu regfile core
-PICO_UNIT_TESTS  := alu decoder pc registers port ROM cpu
+PICO_UNIT_TESTS  := alu decoder pc registers port ROM cpu affine
 
 # Example programs. Assembly and Pebble are built the same way, but into separate
 # directories: the same program exists in both languages (examples/asm/affine.s
@@ -54,7 +55,7 @@ ASM_IMAGES := $(patsubst examples/asm/%.s,$(BUILD)/asm/%.hex,$(wildcard examples
 PEB_IMAGES := $(patsubst examples/pebble/%.peb,$(BUILD)/peb/%.hex,$(wildcard examples/pebble/*.peb))
 IMAGES     := $(ASM_IMAGES) $(PEB_IMAGES)
 
-.PHONY: all test go-test rtl-test prism-rtl-test pico-rtl-test cosim \
+.PHONY: all test go-test rtl-test prism-rtl-test pico-rtl-test cosim elaborate-tops \
         examples isa-header check-isa-header clean help
 
 all: $(PRISM) examples
@@ -100,7 +101,7 @@ dis-%: examples
 	@scripts/pick-example.sh $(BUILD) $* | xargs $(PRISM) dis
 
 # ------------------------------------------------------------------ RTL tests
-rtl-test: prism-rtl-test pico-rtl-test
+rtl-test: prism-rtl-test pico-rtl-test elaborate-tops
 
 prism-rtl-test: $(addprefix $(BUILD)/sim/prism-,$(PRISM_UNIT_TESTS))
 	@for t in $(PRISM_UNIT_TESTS); do \
@@ -130,9 +131,53 @@ pico-rtl-test: $(addprefix $(BUILD)/sim/pico-,$(PICO_UNIT_TESTS))
 	  $(VVP) $(BUILD)/sim/pico-$$t || exit 1; \
 	done
 
-$(BUILD)/sim/pico-%: hw/picomips/tb/%_tb.sv $(PICO_RTL)
+# Each unit testbench is compiled against only the modules it exercises, so an
+# unrelated module is never elaborated as a second root. The ones that need the
+# whole CPU get the whole list.
+$(BUILD)/sim/pico-alu: hw/picomips/tb/alu_tb.sv hw/picomips/alu.sv hw/picomips/signed_mult.sv
 	@mkdir -p $(BUILD)/sim
 	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-decoder: hw/picomips/tb/decoder_tb.sv hw/picomips/decoder.sv
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-pc: hw/picomips/tb/pc_tb.sv hw/picomips/pc.sv
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-registers: hw/picomips/tb/registers_tb.sv hw/picomips/registers.sv
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-port: hw/picomips/tb/port_tb.sv hw/picomips/port.sv
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-ROM: hw/picomips/tb/ROM_tb.sv hw/picomips/ROM.sv
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-cpu: hw/picomips/tb/cpu_tb.sv $(PICO_RTL)
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/pico-affine: hw/picomips/tb/affine_tb.sv $(PICO_RTL)
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+# The two FPGA top levels are not instantiated by any testbench, so nothing else
+# would notice if the board wiring stopped elaborating. Compile them.
+elaborate-tops: $(BUILD)/sim/pico-top $(BUILD)/sim/prism-top
+	@echo "both FPGA top levels elaborate"
+
+$(BUILD)/sim/pico-top: hw/picomips/picoMIPS4test.sv hw/picomips/counter.sv $(PICO_RTL)
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/picomips -o $@ $^
+
+$(BUILD)/sim/prism-top: hw/prism16/prism16_fpga_top.sv $(PRISM_RTL)
+	@mkdir -p $(BUILD)/sim
+	$(IVERILOG) $(IVFLAGS) -I hw/prism16 -o $@ $^
 
 # ------------------------------------------------------------------ co-sim
 # The equivalence check: every example runs on both the reference emulator and

@@ -1,109 +1,96 @@
+// picoMIPS instruction decoder: combinational, three opcode bits in, control
+// signals out.
+`timescale 1ns / 1ps
+
 `include "alucodes.sv"
 `include "opcodes.sv"
-//---------------------------------------------------------
-module decoder(
-	input wire loadSwitch, portDone,
-	input wire [2:0] opcode, // top 3 bits of instruction
-	// output signals
-	//    PC control
-	output logic PCincr,
-	//    ALU control
-	output logic [2:0] ALUfunc,
-	// imm mux control
-	output logic imm, switchControl, portStart,
-	//   register file control
-	output logic w
-	//	1 for dst-src1-src2, 0 for dst-src
-	// output logic opType
-	);
 
-	//------------- code starts here ---------
-	// instruction decoder
+module decoder (
+    input  wire loadSwitch,
+    input  wire portDone,
+    input  wire [2:0] opcode,
 
-	always_comb
-	begin
-		// set default output signal values for NOP instruction
-		PCincr = 1'b1; // PC increments by default
-		ALUfunc = `RA;
-		imm=1'b0; w=1'b0; switchControl=1'b0;
-		portStart = 1'b0;
-		// opType = 0;
+    output logic PCincr,          // program counter advances
+    output logic [2:0] ALUfunc,
+    output logic imm,             // operand B is the instruction's immediate
+    output logic switchControl,   // operand B is the switch input
+    output logic portStart,       // begin a switch handshake
+    output logic w                // write the ALU result to the destination
+);
 
-		case(opcode)
+  always_comb begin
+    // Defaults: advance, compute nothing, write nothing.
+    PCincr        = 1'b1;
+    ALUfunc       = `RA;
+    imm           = 1'b0;
+    w             = 1'b0;
+    switchControl = 1'b0;
+    portStart     = 1'b0;
 
-			`LDI: begin
-				ALUfunc = `RB;
-				imm = 1'b1;
-				w = 1'b1;
-				// opType = 0;
-			end
+    case (opcode)
+      `LDI: begin
+        ALUfunc = `RB;
+        imm     = 1'b1;
+        w       = 1'b1;
+      end
 
-			`LDP: begin
-				if (portDone == 0) begin
+      // LDP holds the program counter until the port reports a completed
+      // handshake, so the program waits for the switches without a spin loop.
+      `LDP: begin
+        ALUfunc = `RB;
+        if (!portDone) begin
+          portStart     = 1'b1;
+          PCincr        = 1'b0;
+          switchControl = 1'b1;
+          imm           = 1'b1;
+        end
+      end
 
-					portStart = 1'b1;
-					ALUfunc = `RB;
-					PCincr = 1'b0;
-					switchControl = 1'b1;
-					imm = 1'b1;
+      `ADD: begin
+        ALUfunc = `RADD;
+        w       = 1'b1;
+      end
 
-				end else begin
+      `ADDI: begin
+        ALUfunc = `RADD;
+        imm     = 1'b1;
+        w       = 1'b1;
+      end
 
-					ALUfunc = `RB;
-					portStart = 1'b0;
-					switchControl = 1'b0;
-					PCincr = 1'b1;
+      `MUL: begin
+        ALUfunc = `RMUL;
+        w       = 1'b1;
+      end
 
-				end
-			end
+      `MULI: begin
+        ALUfunc = `RMUL;
+        imm     = 1'b1;
+        w       = 1'b1;
+      end
 
-			`ADD: begin // register-register
-				w = 1'b1; // write result to dest register
-				ALUfunc = `RADD;
-				// opType = 1;
-			end
+      // The two unused encodings decode as a no-op, which is what the defaults
+      // above already are. The original raised $error here instead, which sounds
+      // stricter but fired continuously: always_comb re-evaluates on every input
+      // change, and an undefined opcode -- which is what the program memory
+      // returned before it was zero-filled -- matches no case at all.
+      default: ;
+    endcase
+  end
 
-			`ADDI: begin
-				w = 1'b1;
-				imm = 1'b1;
-				ALUfunc = `RADD;
-				// opType = 0;
-			end
+  // A simulation-only diagnostic for the unused encodings. It fires when the
+  // opcode changes rather than on every evaluation of the decode block, and it
+  // stays quiet while the opcode is undefined.
+`ifndef SYNTHESIS
+  always @(opcode) begin
+    if (!$isunknown(opcode) && opcode > `MULI) begin
+      $display("decoder: unimplemented opcode %03b at time %0t", opcode, $time);
+    end
+  end
+`endif
 
-			`MUL: begin // register-immediate
-				w = 1'b1; // write result to dest register
-				ALUfunc = `RMUL;
-				// opType = 1;
-			end
+  // loadSwitch is not decoded: the port state machine watches it directly. It is
+  // kept on the interface because the original two WAIT opcodes branched on it,
+  // and a later revision that reinstates them will need it again.
+  wire unused_loadSwitch = loadSwitch;
 
-			`MULI: begin // register-immediate
-				w = 1'b1; // write result to dest register
-				imm = 1'b1;
-				ALUfunc = `RMUL;
-				// opType = 0;
-			end
-
-
-			// `WAIT0: begin
-			// 	w = 1'b0;
-			// 	inSwitch = 1'b1;
-			// 	dispY2 = 1;
-			// 	PCincr = ~loadSwitch;
-			// end
-
-			// `WAIT1: begin
-			// 	w = 1'b0;
-			// 	inSwitch = 1'b1;
-			// 	dispX2 = 1;
-			// 	PCincr = loadSwitch;
-			// end
-
-			default:
-				$error("unimplemented opcode %h",opcode);
-
-		endcase // opcode
-
-	end // always_comb
-
-
-endmodule //module decoder --------------------------------
+endmodule

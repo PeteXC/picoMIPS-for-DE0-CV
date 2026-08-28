@@ -5,7 +5,13 @@
 // visible, KEY[0] is an active-low reset, SW drives the switch register, LEDR
 // shows the LED register, and the seven-segment displays show the HEX register.
 // Synthesise this module (see synthesis/ for the Quartus project); the program
-// image is baked in through the IMEM_INIT/DMEM_INIT parameters.
+// image is baked in through the IMEM_INIT/DMEM_INIT parameters. Build one with
+//
+//   make build/peb/primes.hex
+//
+// and point IMEM_INIT/DMEM_INIT at the resulting .hex and .data.hex. The paths
+// are resolved by $readmemh against the tool's working directory, which for
+// Quartus is the project directory (synthesis/), hence the leading `../`.
 
 `timescale 1ns / 1ps
 
@@ -13,8 +19,8 @@ module prism16_fpga_top #(
     parameter int CLOCK_DIVIDE_BITS = 20,  // ~50 Hz core clock from a 50 MHz input
     parameter int IMEM_ADDR_BITS = 11,
     parameter int DMEM_ADDR_BITS = 11,
-    parameter     IMEM_INIT = "prism16_imem.hex",
-    parameter     DMEM_INIT = "prism16_dmem.hex"
+    parameter     IMEM_INIT = "../build/peb/primes.hex",
+    parameter     DMEM_INIT = "../build/peb/primes.data.hex"
 ) (
     input  wire        CLOCK_50,
     input  wire [3:0]  KEY,     // active low

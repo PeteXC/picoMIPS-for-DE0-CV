@@ -1,59 +1,120 @@
-//---------------------------------------------------------
-// File Name   : decodertest.sv
-// Function    : testbench for picoMIPS instruction decoder
-// Author: tjk
-// ver 1:  // only NOP, ADD, ADDI
-// Last revised: 26 Oct 2012
-//---------------------------------------------------------
+// Self-checking tests for the picoMIPS instruction decoder.
+//
+// Every opcode is checked against the control signals it is supposed to produce,
+// including the LDP stall: it must hold the program counter while the switch
+// handshake is in progress and release it once the port reports completion.
+`timescale 1ns / 1ps
 
-`include "../alucodes.sv"
-`include "../opcodes.sv"
+`include "alucodes.sv"
+`include "opcodes.sv"
 
-`timescale 1ns/1ns
-//---------------------------------------------------------
 module decoder_tb;
 
-	logic [2:0] opcode; // top 6 bits of instruction
-	logic loadSwitch;
-	//    PC control, imm MUX control, register file control
-	wire PCincr, imm, inSwitch, w;
-	//    ALU control
-	wire [2:0] ALUfunc;
+  logic [2:0] opcode;
+  logic loadSwitch, portDone;
+  wire PCincr, imm, switchControl, portStart, w;
+  wire [2:0] ALUfunc;
 
-	decoder DCR0 (.*);
+  int errors = 0;
 
-	initial
-	begin
-		opcode = `LDP;
-		loadSwitch = 1'b0;
-		#20
+  decoder DCR0 (
+      .loadSwitch(loadSwitch),
+      .portDone(portDone),
+      .opcode(opcode),
+      .PCincr(PCincr),
+      .ALUfunc(ALUfunc),
+      .imm(imm),
+      .switchControl(switchControl),
+      .portStart(portStart),
+      .w(w)
+  );
 
-		loadSwitch = 1'b1;
-		#20
+  // One expectation per control signal, in the order they appear on the
+  // interface, so a failure names the signal rather than a bit position.
+  task automatic check_decode(input [2:0] op,
+                        input want_PCincr, input [2:0] want_ALUfunc,
+                        input want_imm, input want_switchControl,
+                        input want_portStart, input want_w,
+                        input string what);
+    begin
+      opcode = op;
+      #1;
+      if (PCincr !== want_PCincr) begin
+        $display("FAIL %s: PCincr=%b, want %b", what, PCincr, want_PCincr);
+        errors++;
+      end
+      if (ALUfunc !== want_ALUfunc) begin
+        $display("FAIL %s: ALUfunc=%03b, want %03b", what, ALUfunc, want_ALUfunc);
+        errors++;
+      end
+      if (imm !== want_imm) begin
+        $display("FAIL %s: imm=%b, want %b", what, imm, want_imm);
+        errors++;
+      end
+      if (switchControl !== want_switchControl) begin
+        $display("FAIL %s: switchControl=%b, want %b", what, switchControl, want_switchControl);
+        errors++;
+      end
+      if (portStart !== want_portStart) begin
+        $display("FAIL %s: portStart=%b, want %b", what, portStart, want_portStart);
+        errors++;
+      end
+      if (w !== want_w) begin
+        $display("FAIL %s: w=%b, want %b", what, w, want_w);
+        errors++;
+      end
+      #1;
+    end
+  endtask
 
-		loadSwitch = 1'b0;
-		opcode = `LDP;
-		#20
+  initial begin
+    loadSwitch = 1'b0;
+    portDone   = 1'b0;
 
-		loadSwitch = 1'b1;
-		#20
+    //                     PCincr  ALUfunc  imm  switch  portStart  w
+    check_decode(`LDI,           1'b1,   `RB,     1'b1, 1'b0,  1'b0,      1'b1, "LDI");
+    check_decode(`ADD,           1'b1,   `RADD,   1'b0, 1'b0,  1'b0,      1'b1, "ADD");
+    check_decode(`ADDI,          1'b1,   `RADD,   1'b1, 1'b0,  1'b0,      1'b1, "ADDI");
+    check_decode(`MUL,           1'b1,   `RMUL,   1'b0, 1'b0,  1'b0,      1'b1, "MUL");
+    check_decode(`MULI,          1'b1,   `RMUL,   1'b1, 1'b0,  1'b0,      1'b1, "MULI");
 
-		loadSwitch = 1'b0;
-		opcode = `ADD;
-		#20
+    // LDP while the handshake is outstanding: stall and drive the port.
+    portDone = 1'b0;
+    check_decode(`LDP,           1'b0,   `RB,     1'b1, 1'b1,  1'b1,      1'b0, "LDP stalls");
 
-		opcode = `ADDI;
-		#20
+    // LDP once the port is done: advance and stop driving it. The register write
+    // during LDP comes from the port, not from the decoder, so w stays low.
+    portDone = 1'b1;
+    check_decode(`LDP,           1'b1,   `RB,     1'b0, 1'b0,  1'b0,      1'b0, "LDP releases");
 
-		opcode = `MUL;
-		#20
+    // The two unused encodings must behave as no-ops: no register write and no
+    // port activity, so a program that runs off the end cannot corrupt state.
+    portDone = 1'b0;
+    check_decode(3'b110,         1'b1,   `RA,     1'b0, 1'b0,  1'b0,      1'b0, "unused encoding 110");
+    check_decode(3'b111,         1'b1,   `RA,     1'b0, 1'b0,  1'b0,      1'b0, "unused encoding 111");
 
-		opcode = `MULI;
-		#20
+    // loadSwitch is not decoded, so nothing may depend on it.
+    opcode = `ADD;
+    loadSwitch = 1'b0;
+    #1;
+    begin
+      logic saved_PCincr, saved_w;
+      saved_PCincr = PCincr;
+      saved_w = w;
+      loadSwitch = 1'b1;
+      #1;
+      if (PCincr !== saved_PCincr || w !== saved_w) begin
+        $display("FAIL: the decoder reacted to loadSwitch");
+        errors++;
+      end
+    end
 
-		opcode = 3'bxxx;
+    if (errors == 0) $display("decoder_tb: PASS");
+    else begin
+      $display("decoder_tb: FAIL (%0d errors)", errors);
+      $fatal(1);
+    end
+    $finish;
+  end
 
-
-	end
-
-endmodule //module decoder --------------------------------
+endmodule
