@@ -30,6 +30,16 @@ type gen struct {
 	needPutchar  bool
 	needPrintInt bool
 	needPrintStr bool
+
+	// The first problem that only becomes visible once a target is chosen, such
+	// as using mulh on a core built without the M extension.
+	err error
+}
+
+func (g *gen) fail(line int, format string, args ...any) {
+	if g.err == nil {
+		g.err = fmt.Errorf("%s:%d: %s", g.opts.Filename, line, fmt.Sprintf(format, args...))
+	}
 }
 
 func (g *gen) label(prefix string) string {
@@ -102,6 +112,9 @@ func Compile(src string, opts Options) (string, error) {
 	}
 	g := &gen{opts: opts}
 	g.program(f)
+	if g.err != nil {
+		return "", g.err
+	}
 	return g.out.String(), nil
 }
 
@@ -766,6 +779,19 @@ func (g *gen) builtin(n *Call) {
 	switch n.Builtin {
 	case "halt":
 		g.line("halt")
+
+	// The high half of the 32-bit product, which is what fixed-point code needs
+	// and what a 16-bit `*` cannot express. Together with `*` for the low half
+	// it gives access to the whole product.
+	case "mulh", "mulhu":
+		if g.opts.NoMul {
+			g.fail(n.Line(), "%s needs the M extension, which this target does not have", n.Builtin)
+		}
+		g.expr(n.Args[0])
+		g.push("a0")
+		g.expr(n.Args[1])
+		g.pop("t1")
+		g.line("%s a0, t1, a0", n.Builtin)
 
 	case "mmio_read":
 		g.expr(n.Args[0])

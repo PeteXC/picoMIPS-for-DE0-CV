@@ -20,6 +20,8 @@ var builtins = map[string]*builtin{
 	"print_int":     {name: "print_int", params: []*Type{typeInt}, result: typeVoid, runtime: "__print_int"},
 	"print_str":     {name: "print_str", params: []*Type{ptrTo(typeChar)}, result: typeVoid, runtime: "__print_str"},
 	"halt":          {name: "halt", params: nil, result: typeVoid},
+	"mulh":          {name: "mulh", params: []*Type{typeInt, typeInt}, result: typeInt},
+	"mulhu":         {name: "mulhu", params: []*Type{typeInt, typeInt}, result: typeInt},
 	"mmio_read":     {name: "mmio_read", params: []*Type{typeInt}, result: typeInt},
 	"mmio_write":    {name: "mmio_write", params: []*Type{typeInt, typeInt}, result: typeVoid},
 	"set_leds":      {name: "set_leds", params: []*Type{typeInt}, result: typeVoid},

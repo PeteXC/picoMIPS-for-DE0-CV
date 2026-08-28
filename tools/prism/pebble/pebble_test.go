@@ -477,6 +477,43 @@ func TestCompileErrors(t *testing.T) {
 	}
 }
 
+func TestMulhBuiltins(t *testing.T) {
+	// 0.75 * 0.5 = 0.375 in Q1.15, the same check the emulator makes on the
+	// mulh instruction directly.
+	expectResult(t, `fn main() -> int { return mulh(0x6000, 0x4000) << 1; }`, 0x3000)
+
+	// mulh is signed and mulhu is not, so they disagree on the same bits.
+	expectResult(t, `fn main() -> int { return mulh(-1, -1); }`, 0)
+	expectResult(t, `fn main() -> int { return mulhu(0xFFFF, 0xFFFF); }`, -2) // 0xFFFE
+
+	// The full 32-bit product, reassembled from both halves. 1000 * 1000 is
+	// 1_000_000 = 0x000F4240, so the high half is 0x000F and the low 0x4240.
+	expectResult(t, `fn main() -> int { return mulh(1000, 1000); }`, 0x000F)
+	expectResult(t, `fn main() -> int { return 1000 * 1000; }`, 0x4240)
+
+	// Arguments must not clobber each other: the nested call forces the left
+	// operand to be spilled while the right one is evaluated. The inner mulh is
+	// (-1.0 * -1.0) >> 16 = 0x4000, doubled to 0x8000, so the outer call is
+	// mulh(0x6000, 0x8000) = (24576 * -32768) >> 16.
+	expectResult(t, `
+		fn main() -> int {
+			return mulh(0x4000 + 0x2000, mulh(0x8000, 0x8000) << 1);
+		}`, -12288)
+}
+
+func TestMulhNeedsTheMExtension(t *testing.T) {
+	src := `fn main() -> int { return mulh(2, 3); }`
+	if _, err := Compile(src, Options{Filename: "t.peb", NoMul: true}); err == nil {
+		t.Error("mulh compiled for a core without the M extension")
+	} else if !strings.Contains(err.Error(), "M extension") {
+		t.Errorf("error was %q, want it to mention the M extension", err)
+	}
+	// Plain multiplication still works there, through the runtime helper.
+	if _, err := Compile(`fn main() -> int { return 6 * 7; }`, Options{Filename: "t.peb", NoMul: true}); err != nil {
+		t.Errorf("multiplication without the M extension: %v", err)
+	}
+}
+
 func TestGeneratedAssemblyIsReadable(t *testing.T) {
 	text, err := Compile(`fn main() -> int { return 1; }`, Options{Filename: "t.peb", Comments: true})
 	if err != nil {

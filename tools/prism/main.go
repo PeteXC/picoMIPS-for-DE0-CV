@@ -206,6 +206,8 @@ func cmdBuild(args []string) error {
 	out := fs.String("o", "", "output prefix (writes PREFIX.s, PREFIX.hex, PREFIX.data.hex, PREFIX.lst)")
 	asmOnly := fs.Bool("S", false, "stop after generating assembly")
 	quiet := fs.Bool("q", false, "print nothing on success")
+	noMul := fs.Bool("no-mul", false, "target a core without the M extension (multiply in software)")
+	comments := fs.Bool("comments", false, "annotate the generated assembly")
 	parseFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: prism build [flags] file.peb")
@@ -214,7 +216,11 @@ func cmdBuild(args []string) error {
 	if err != nil {
 		return err
 	}
-	asmText, err := pebble.Compile(string(src), pebble.Options{Filename: fs.Arg(0)})
+	asmText, err := pebble.Compile(string(src), pebble.Options{
+		Filename: fs.Arg(0),
+		NoMul:    *noMul,
+		Comments: *comments,
+	})
 	if err != nil {
 		return err
 	}

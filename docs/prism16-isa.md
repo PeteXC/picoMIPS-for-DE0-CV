@@ -36,7 +36,7 @@ Eight 16-bit general-purpose registers. `x0` is hardwired to zero: reads return
 | `x3` | `a0` | argument 0 / return value | no |
 | `x4` | `a1` | argument 1 | no |
 | `x5` | `t0` | temporary | no |
-| `x6` | `t1` | temporary | no |
+| `x6` | `t1` | temporary, and the assembler's scratch register (§5) | no |
 | `x7` | `s0` | saved register / frame pointer | yes |
 
 The assembler accepts both `x3` and `a0`; the disassembler prints ABI names.
@@ -359,10 +359,14 @@ Thirty instructions, of which three are an optional extension.
 
 ## 5. Assembler macros (pseudo-instructions)
 
-These are not encodings; they are expansions the assembler performs. None of
-them clobber a register that is not named in the source, except the ordered
-branches and `lbu`/`xori`/`sltiu`/`neg`-style macros noted below, which use `t1`
-as a scratch register when they must.
+These are not encodings; they are expansions the assembler performs.
+
+**`t1` is the assembler temporary.** Most macros touch only the registers named
+in the source, but the ones marked † below need a scratch register and use `t1`
+for it. A value in `t1` must therefore be treated as dead across any of them,
+exactly as `$at` works on MIPS. The assembler cannot check this for you: it does
+not know which of your registers are live. When in doubt, keep long-lived values
+in `s0` (callee-saved) or spill them.
 
 | Macro | Expansion |
 |---|---|
@@ -374,16 +378,16 @@ as a scratch register when they must.
 | `la rd, symbol` | `li`/`lhi` pair for the symbol's address |
 | `ret` | `jalr x0, ra` |
 | `jr rs` | `jalr x0, rs` |
-| `call symbol` | `jal symbol` |
+| `call symbol` † | `jal symbol`, or `la t1, symbol` + `jalr ra, t1` when out of reach |
 | `beqz rs, label` | `beq rs, x0, label` |
 | `bnez rs, label` | `bne rs, x0, label` |
-| `blt rs1, rs2, label` | `slt t1, rs1, rs2` + `bne t1, x0, label` |
-| `bge rs1, rs2, label` | `slt t1, rs1, rs2` + `beq t1, x0, label` |
-| `bgt rs1, rs2, label` | `blt rs2, rs1, label` |
-| `ble rs1, rs2, label` | `bge rs2, rs1, label` |
-| `bltu`/`bgeu`/`bgtu`/`bleu` | as above with `sltu` |
-| `xori rd, rs, imm` | `li t1, imm` + `xor rd, rs, t1` |
-| `sltiu rd, rs, imm` | `li t1, imm` + `sltu rd, rs, t1` |
+| `blt rs1, rs2, label` † | `slt t1, rs1, rs2` + `bne t1, x0, label` |
+| `bge rs1, rs2, label` † | `slt t1, rs1, rs2` + `beq t1, x0, label` |
+| `bgt rs1, rs2, label` † | `blt rs2, rs1, label` |
+| `ble rs1, rs2, label` † | `bge rs2, rs1, label` |
+| `bltu`/`bgeu`/`bgtu`/`bleu` † | as above with `sltu` |
+| `xori rd, rs, imm` † | `li t1, imm` + `xor rd, rs, t1` |
+| `sltiu rd, rs, imm` † | `li t1, imm` + `sltu rd, rs, t1` |
 | `lbu rd, off(rs)` | `lb rd, off(rs)` + `slli rd, rd, 8` + `srli rd, rd, 8` |
 | `push rs` | `addi sp, sp, -2` + `sw rs, 0(sp)` |
 | `pop rd` | `lw rd, 0(sp)` + `addi sp, sp, 2` |
@@ -398,8 +402,17 @@ beq a0, a1, far   ->   bne a0, a1, .Lskip
 ```
 
 This needs no scratch register and extends conditional branch reach to ±1 KiWord.
-Beyond that the assembler reports an error rather than silently generating an
-indirect jump through a register the programmer is using.
+Beyond that the assembler reports an error rather than silently falling back on a
+register: a branch is the one place where doing so cannot be hidden behind the
+`t1` convention, because the condition is already using the registers in play.
+
+**Long calls.** `call` has the opposite trade-off — it is already allowed to
+clobber `t1`, so when the target is beyond the ±2 KiB reach of `jal` it relaxes
+into `la t1, symbol` + `jalr ra, t1` instead of failing. This is what lets the
+Pebble compiler emit `call` without tracking code size.
+
+Relaxation runs to a fixed point: growing one call or branch can push another out
+of range, so the assembler repeats the layout pass until nothing changes.
 
 ---
 
