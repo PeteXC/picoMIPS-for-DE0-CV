@@ -1,0 +1,39 @@
+// primes.peb -- sieve of Eratosthenes.
+//
+//   prism run examples/pebble/primes.peb
+//
+// A byte array for the sieve rather than a word array, because on a 16-bit
+// machine with 32 KiB of RAM the difference matters: `[LIMIT]char` costs one byte
+// per candidate where `[LIMIT]int` would cost two.
+
+var LIMIT: int = 512;
+var composite: [512]char;
+
+fn sieve() -> void {
+    for (let p: int = 2; p * p < LIMIT; p = p + 1) {
+        if (composite[p] == 0) {
+            for (let m: int = p * p; m < LIMIT; m = m + p) {
+                composite[m] = 1;
+            }
+        }
+    }
+}
+
+fn main() -> int {
+    sieve();
+
+    let count: int = 0;
+    for (let n: int = 2; n < LIMIT; n = n + 1) {
+        if (composite[n] == 0) {
+            print_int(n);
+            putchar(' ');
+            count = count + 1;
+        }
+    }
+    putchar('\n');
+
+    print_str("primes below 512: ");
+    print_int(count);
+    putchar('\n');
+    return count;
+}

@@ -1,0 +1,63 @@
+// bench.peb -- self-timing with the cycle counter.
+//
+//   prism run examples/pebble/bench.peb
+//
+// The `cycles()` builtin reads CYCLE_LO (0xFF06), the low half of the counter the
+// reference SoC runs from reset. This program uses it to measure three loop
+// bodies against each other, which is the only way to answer "what does this
+// construct cost" without reading the generated assembly.
+//
+// It is also the one example whose *output* depends on the microarchitecture, and
+// that is deliberate. The emulator has to model the core's timing rather than
+// count instructions, or `make cosim` fails here — which is exactly how the
+// divergence this example was written for was found.
+
+var COUNT: int = 200;
+
+// Wrapping to 15 bits keeps every intermediate result positive, so the counter's
+// 16-bit wrap does not turn a duration into a negative number.
+fn since(start: int) -> int {
+    return (cycles() - start) & 0x7FFF;
+}
+
+fn empty_loop() -> int {
+    let t: int = cycles();
+    for (let i: int = 0; i < COUNT; i = i + 1) {
+    }
+    return since(t);
+}
+
+fn add_loop() -> int {
+    let t: int = cycles();
+    let acc: int = 0;
+    for (let i: int = 0; i < COUNT; i = i + 1) {
+        acc = acc + i;
+    }
+    return since(t);
+}
+
+fn mul_loop() -> int {
+    let t: int = cycles();
+    let acc: int = 0;
+    for (let i: int = 0; i < COUNT; i = i + 1) {
+        acc = acc + i * i;
+    }
+    return since(t);
+}
+
+fn report(name: *char, total: int) -> void {
+    print_str(name);
+    print_str(": ");
+    print_int(total);
+    print_str(" cycles, ");
+    print_int(total / COUNT);
+    print_str(" per iteration\n");
+}
+
+fn main() -> int {
+    print_str("200 iterations, cycle counter at 2 cycles/instruction\n");
+    report("empty    ", empty_loop());
+    report("acc += i ", add_loop());
+    report("acc += ii", mul_loop());
+    return 0;
+}

@@ -1,0 +1,83 @@
+// mandelbrot.peb -- the Mandelbrot set in Q4.12 fixed point.
+//
+//   prism run examples/pebble/mandelbrot.peb
+//
+// There is no floating point anywhere in PRISM-16, and on a 16-bit machine there
+// is not much room to fake it either. Q4.12 gives four integer bits and twelve
+// fractional ones: 1.0 is 4096 and the representable range is about +-8, which
+// is just enough for the escape-time iteration, where |z| stays under 2 until the
+// point escapes.
+
+var TWO: int = 8192;        // 2.0
+var FOUR: int = 16384;      // 4.0, the escape threshold on |z|^2
+
+var WIDTH: int = 40;
+var HEIGHT: int = 18;
+var MAX_ITER: int = 16;
+
+// The viewport, in Q4.12: x over [-2.2, 0.8], y over [-1.2, 1.2].
+var X_MIN: int = -9011;
+var Y_MIN: int = -4915;
+var X_STEP: int = 307;      // 3.0 / 40
+var Y_STEP: int = 546;      // 2.4 / 18
+
+// Indexed by iteration count, so points that escape at once are blank and the
+// interior of the set is solid.
+var palette: [17]char = {' ', ' ', '.', '.', ':', ':', '-', '=', '+',
+                         '*', '*', '#', '#', '%', '%', '@', '@'};
+
+// mulq returns a * b for two Q4.12 values, i.e. (a * b) >> 12.
+//
+// The product is 32 bits and the window we want straddles the halves: bits 27..12
+// of the product. mulh gives bits 31..16 and `*` gives bits 15..0, so the result
+// is the top half shifted up by four with the top four bits of the low half
+// dropped in underneath. The mask matters because `>>` on a signed value copies
+// the sign bit, and the low half is not a signed quantity.
+fn mulq(a: int, b: int) -> int {
+    let hi: int = mulh(a, b);
+    let lo: int = a * b;
+    return (hi << 4) | ((lo >> 12) & 0xF);
+}
+
+// escape returns how many iterations the point survives, up to MAX_ITER.
+fn escape(cx: int, cy: int) -> int {
+    let zx: int = 0;
+    let zy: int = 0;
+
+    for (let i: int = 0; i < MAX_ITER; i = i + 1) {
+        // Either component exceeding 2.0 already means |z| > 2, so the point has
+        // escaped. Testing that first is not just a shortcut: it is what keeps
+        // the squares below the Q4.12 ceiling. The step that escapes can leave
+        // |z| as large as 6, and 6 squared does not fit in Q4.12 at all, so
+        // squaring first would silently wrap and report a false survivor.
+        if (zx > TWO || zx < -TWO || zy > TWO || zy < -TWO) {
+            return i;
+        }
+
+        let zx2: int = mulq(zx, zx);
+        let zy2: int = mulq(zy, zy);
+
+        // Compared as halves so the sum cannot overflow: both terms can reach
+        // 4.0 on the iteration that escapes, and 4.0 + 4.0 does not fit.
+        if ((zx2 >> 1) + (zy2 >> 1) > FOUR >> 1) {
+            return i;
+        }
+
+        let xy: int = mulq(zx, zy);
+        zx = zx2 - zy2 + cx;
+        zy = xy + xy + cy;
+    }
+    return MAX_ITER;
+}
+
+fn main() -> int {
+    for (let row: int = 0; row < HEIGHT; row = row + 1) {
+        let cy: int = Y_MIN + row * Y_STEP;
+        for (let col: int = 0; col < WIDTH; col = col + 1) {
+            let cx: int = X_MIN + col * X_STEP;
+            putchar(palette[escape(cx, cy)]);
+        }
+        putchar('\n');
+    }
+    return 0;
+}

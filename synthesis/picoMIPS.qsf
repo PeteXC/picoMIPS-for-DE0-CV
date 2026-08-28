@@ -663,19 +663,19 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to fastclk
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to reset
 set_location_assignment PIN_AF14 -to fastclk
 set_location_assignment PIN_AE12 -to reset
-set_global_assignment -name HEX_FILE ../src/design/affine2.hex
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/port.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/signed_mult.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/ROM.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/registers.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/picoMIPS4test.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/pc.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/opcodes.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/decoder.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/cpu.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/counter.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/alucodes.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../src/design/alu.sv
+set_global_assignment -name HEX_FILE ../hw/picomips/programs/affine2.hex
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/port.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/signed_mult.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/ROM.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/registers.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/picoMIPS4test.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/pc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/opcodes.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/cpu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/alucodes.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hw/picomips/alu.sv
 set_global_assignment -name CDF_FILE output_files/Chain3.cdf
 set_global_assignment -name CDF_FILE output_files/Chain1.cdf
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
