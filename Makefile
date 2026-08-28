@@ -98,7 +98,8 @@ run-%: examples
 	@scripts/pick-example.sh $(BUILD) $* | xargs $(PRISM) run
 
 dis-%: examples
-	@scripts/pick-example.sh $(BUILD) $* | xargs $(PRISM) dis
+	@img=$$(scripts/pick-example.sh $(BUILD) $*) && \
+	  $(PRISM) dis $$img -sym $${img%.hex}.sym
 
 # ------------------------------------------------------------------ RTL tests
 rtl-test: prism-rtl-test pico-rtl-test elaborate-tops

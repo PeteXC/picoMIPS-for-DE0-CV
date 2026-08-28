@@ -35,11 +35,15 @@ func WriteBin(w io.Writer, words []uint16) error {
 	return bw.Flush()
 }
 
-// WriteSymbols writes the symbol table, sorted by address.
+// WriteSymbols writes the label table, sorted by address.
+//
+// Labels only, not .equ constants: the file's purpose is to annotate a
+// disassembly, and a constant whose value happens to collide with a code address
+// would label that address with a name that has nothing to do with it.
 func WriteSymbols(w io.Writer, im *Image) error {
 	bw := bufio.NewWriter(w)
-	for _, name := range im.SortedSymbols() {
-		if _, err := fmt.Fprintf(bw, "%04X %s\n", im.Symbols[name], name); err != nil {
+	for _, name := range im.SortedLabels() {
+		if _, err := fmt.Fprintf(bw, "%04X %s\n", im.Labels[name], name); err != nil {
 			return err
 		}
 	}

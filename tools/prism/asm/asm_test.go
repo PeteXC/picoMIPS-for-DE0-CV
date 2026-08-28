@@ -364,3 +364,37 @@ func TestConvergenceOnDenseBranches(t *testing.T) {
 		}
 	}
 }
+
+// The .sym file annotates a disassembly, so it must hold addresses only. A .equ
+// constant whose value collides with a code address would otherwise label that
+// address with a name that has nothing to do with it.
+func TestSymbolFileHoldsLabelsNotConstants(t *testing.T) {
+	img := assemble(t, `
+		.equ COUNT, 14
+	start:
+		li   a0, COUNT
+	loop:
+		addi a0, a0, -1
+		bne  a0, zero, loop
+		halt
+	`)
+	if _, ok := img.Symbols["COUNT"]; !ok {
+		t.Error("COUNT should be in the symbol table, expressions can name it")
+	}
+	if _, ok := img.Labels["COUNT"]; ok {
+		t.Error("COUNT is a constant, not an address, and must not be in the label table")
+	}
+	for _, name := range []string{"start", "loop"} {
+		if _, ok := img.Labels[name]; !ok {
+			t.Errorf("label %s missing from the label table", name)
+		}
+	}
+
+	var b strings.Builder
+	if err := WriteSymbols(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "COUNT") {
+		t.Errorf("the symbol file names a constant:\n%s", b.String())
+	}
+}

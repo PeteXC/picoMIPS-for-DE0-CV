@@ -32,7 +32,10 @@ type Image struct {
 	DataBase uint16
 	Entry    uint16
 
+	// Symbols is every name an expression could use, including .equ constants;
+	// Labels is the subset that names an address.
 	Symbols map[string]uint16
+	Labels  map[string]uint16
 	Listing string
 
 	// TextEnd is the first address after the code (i.e. where rodata starts if
@@ -101,9 +104,13 @@ type stmt struct {
 }
 
 type assembler struct {
-	opts    Options
-	stmts   []stmt
+	opts  Options
+	stmts []stmt
+	// symbols is everything an expression can name; labels is the subset that is
+	// an address. Only the latter can be used to annotate a disassembly, since a
+	// .equ constant that happens to equal an address is not a name for it.
 	symbols map[string]int
+	labels  map[string]int
 	defined map[string]bool
 	errs    []string
 }
@@ -603,11 +610,13 @@ func (a *assembler) layoutPass(prevTextEnd int) (changed bool, textEnd int, err 
 
 	// Refresh the symbol table with the addresses this pass produced.
 	a.symbols = map[string]int{}
+	a.labels = map[string]int{}
 	for i := range a.stmts {
 		s := &a.stmts[i]
 		switch s.kind {
 		case stLabel:
 			a.symbols[s.name] = s.addr
+			a.labels[s.name] = s.addr
 		case stEqu:
 			v, ok, err := s.exprs[0].eval(a.resolverAt(s.addr))
 			if err != nil {
@@ -785,10 +794,14 @@ func (a *assembler) emit() (*Image, error) {
 		DataBase: a.opts.DataBase,
 		Entry:    a.opts.CodeBase,
 		Symbols:  map[string]uint16{},
+		Labels:   map[string]uint16{},
 		Listing:  listing.String(),
 	}
 	for k, v := range a.symbols {
 		img.Symbols[k] = uint16(v)
+	}
+	for k, v := range a.labels {
+		img.Labels[k] = uint16(v)
 	}
 	if maxCode >= 0 {
 		img.Code = flatten(code, int(a.opts.CodeBase), maxCode)
@@ -827,14 +840,19 @@ func flatten(words map[int]uint16, base, max int) []uint16 {
 }
 
 // SortedSymbols returns the symbol table ordered by address, for reports.
-func (im *Image) SortedSymbols() []string {
-	names := make([]string, 0, len(im.Symbols))
-	for n := range im.Symbols {
+func (im *Image) SortedSymbols() []string { return sortedByValue(im.Symbols) }
+
+// SortedLabels returns just the address-valued symbols, ordered by address.
+func (im *Image) SortedLabels() []string { return sortedByValue(im.Labels) }
+
+func sortedByValue(table map[string]uint16) []string {
+	names := make([]string, 0, len(table))
+	for n := range table {
 		names = append(names, n)
 	}
 	sort.Slice(names, func(i, j int) bool {
-		if im.Symbols[names[i]] != im.Symbols[names[j]] {
-			return im.Symbols[names[i]] < im.Symbols[names[j]]
+		if table[names[i]] != table[names[j]] {
+			return table[names[i]] < table[names[j]]
 		}
 		return names[i] < names[j]
 	})
