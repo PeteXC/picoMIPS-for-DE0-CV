@@ -1,0 +1,56 @@
+// affine.peb -- the same fixed-point affine transform as examples/asm/affine.s,
+// written in Pebble.
+//
+//   prism run examples/pebble/affine.peb
+//
+// Worth reading side by side with the assembly version. The arithmetic is
+// identical and so are the results; what disappears is the register allocation,
+// the stack bookkeeping and the manual reconstruction of the 32-bit product.
+
+// Q1.15 fixed point: 0x8000 is -1.0, 0x4000 is +0.5.
+var a11: int = 0x6000;      //  0.75
+var a12: int = 0x4000;      //  0.50
+var a21: int = 0xC000;      // -0.50
+var a22: int = 0x6000;      //  0.75
+var bx: int = 10;
+var by: int = -20;
+
+var xs: [6]int = {100,   0, 100, -100,  64, 1};
+var ys: [6]int = {  0, 100, 100,   50, -32, 1};
+
+// fixmul returns (v * q) >> 15, where q is a Q1.15 coefficient and v is a plain
+// integer.
+//
+// The interesting bit is that the answer straddles the halves of the 32-bit
+// product: bit 15 of the result is bit 30 of the product. mulh supplies the top
+// half and `*` the bottom, so shifting the top up by one and dropping in bit 15
+// of the bottom reconstructs the result exactly. Using mulh alone would round
+// every value to a multiple of two.
+fn fixmul(v: int, q: int) -> int {
+    let hi: int = mulh(v, q);
+    let lo: int = v * q;
+    return (hi << 1) | ((lo >> 15) & 1);
+}
+
+fn main() -> int {
+    print_str("affine transform of 6 points\n");
+
+    for (let i: int = 0; i < 6; i = i + 1) {
+        let x: int = xs[i];
+        let y: int = ys[i];
+
+        let nx: int = fixmul(x, a11) + fixmul(y, a12) + bx;
+        let ny: int = fixmul(x, a21) + fixmul(y, a22) + by;
+
+        putchar('(');
+        print_int(x);
+        print_str(", ");
+        print_int(y);
+        print_str(") -> (");
+        print_int(nx);
+        print_str(", ");
+        print_int(ny);
+        print_str(")\n");
+    }
+    return 0;
+}

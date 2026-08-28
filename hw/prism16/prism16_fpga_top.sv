@@ -7,6 +7,8 @@
 // Synthesise this module (see synthesis/ for the Quartus project); the program
 // image is baked in through the IMEM_INIT/DMEM_INIT parameters.
 
+`timescale 1ns / 1ps
+
 module prism16_fpga_top #(
     parameter int CLOCK_DIVIDE_BITS = 20,  // ~50 Hz core clock from a 50 MHz input
     parameter int IMEM_ADDR_BITS = 11,

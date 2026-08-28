@@ -14,6 +14,8 @@
 // Everything the ISA defines is here: no delay slots, no visible pipeline, no
 // interlocks. The memory interface is byte-addressed with byte enables.
 
+`timescale 1ns / 1ps
+
 `include "prism16_isa.svh"
 
 module prism16_core #(

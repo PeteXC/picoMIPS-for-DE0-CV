@@ -2,6 +2,8 @@
 // and one synchronous write port. x0 reads as zero and ignores writes, so no
 // storage is inferred for it.
 
+`timescale 1ns / 1ps
+
 `include "prism16_isa.svh"
 
 module prism16_regfile #(

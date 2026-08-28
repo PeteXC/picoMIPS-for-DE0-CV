@@ -10,6 +10,8 @@
 // Every read source is registered, so the read-data mux selects on the region
 // captured when the address was issued.
 
+`timescale 1ns / 1ps
+
 `include "prism16_isa.svh"
 
 module prism16_soc #(

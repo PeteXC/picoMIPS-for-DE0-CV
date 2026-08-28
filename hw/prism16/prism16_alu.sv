@@ -5,6 +5,8 @@
 // prism16_isa.svh, which is generated from the same table the assembler and
 // emulator use.
 
+`timescale 1ns / 1ps
+
 `include "prism16_isa.svh"
 
 module prism16_alu #(

@@ -8,6 +8,8 @@
 // load constants and strings out of the code region. On a Cyclone-class FPGA
 // this maps onto a true dual-port block RAM.
 
+`timescale 1ns / 1ps
+
 // Instruction / read-only memory.
 module prism16_imem #(
     parameter int  ADDR_BITS = 11,   // 2**ADDR_BITS words

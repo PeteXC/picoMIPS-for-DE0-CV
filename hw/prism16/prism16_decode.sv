@@ -6,6 +6,8 @@
 // the second source register and the immediate need a mux, and the immediate mux
 // is just a choice of sign-extension width and a shift by one.
 
+`timescale 1ns / 1ps
+
 `include "prism16_isa.svh"
 
 module prism16_decode #(

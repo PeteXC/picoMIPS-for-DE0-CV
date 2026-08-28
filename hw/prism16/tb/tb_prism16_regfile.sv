@@ -2,6 +2,7 @@
 // the rest of the design depends on: x0 is a hole, not a register.
 
 `timescale 1ns / 1ps
+`include "prism16_isa.svh"
 
 module tb_prism16_regfile;
 
@@ -43,7 +44,12 @@ module tb_prism16_regfile;
     @(negedge clk);
     rst = 0;
 
-    for (int i = 0; i < 8; i++) expect_read(i[2:0], 16'h0000, "reset clears the file");
+    // Reset clears the file apart from sp, which the ISA's reset state
+    // (docs/prism16-isa.md §1.5) puts at the top of RAM.
+    for (int i = 0; i < 8; i++) begin
+      if (i == `P16_REG_SP) expect_read(i[2:0], `P16_STACK_TOP, "reset sets sp to the stack top");
+      else expect_read(i[2:0], 16'h0000, "reset clears the file");
+    end
 
     write(3'd3, 16'hBEEF);
     expect_read(3'd3, 16'hBEEF, "write then read");
